@@ -5,7 +5,7 @@
   var S = window.__SIM = {
     marcas: [],
     erros: [],
-    versao: '3.13.2',
+    versao: '3.14.0',
     fase: 'login', // login → comandos → carregando → jogo → fim
     pausado: true,
     teclas: {},
@@ -143,6 +143,82 @@
       return null;
     };
     S.nomePadrao = function (p) { return p ? 'T-568' + p : 'fora do padrão'; };
+
+    // ---- Daltonismo -----------------------------------------------------------
+    // Cada tipo troca as 4 cores dos pares por cores que esse tipo de visão
+    // separa bem (escolhidas simulando a visão de cada tipo: a menor distância
+    // entre duas cores, que era 17 na protanopia, 22 na deuteranopia, 29 na
+    // tritanopia e 6 na acromatopsia, passou para 65, 61, 54 e 17). Os fios
+    // listrados continuam brancos com a listra da cor do par.
+    // Além disso, em qualquer modo, cada par ganha uma FORMA e uma SIGLA:
+    // laranja = círculo, verde = triângulo, azul = quadrado, marrom = losango;
+    // forma vazada = fio branco listrado, forma cheia = fio de uma cor só.
+    S.T568B.forEach(function (f) { f.corReal = f.cor; });
+    S.DALTONISMO = {
+      tipos: [
+        { id: '', nome: 'Desligado', desc: 'Cores normais, sem indicativos.' },
+        { id: 'simbolos', nome: 'Só indicativos', desc: 'Cores reais dos fios, com forma e sigla em cada um.' },
+        { id: 'protanopia', nome: 'Protanopia', desc: 'Pouca percepção do vermelho. Laranja e verde se confundem.' },
+        { id: 'deuteranopia', nome: 'Deuteranopia', desc: 'Pouca percepção do verde (o tipo mais comum). Verde, laranja e marrom se confundem.' },
+        { id: 'tritanopia', nome: 'Tritanopia', desc: 'Pouca percepção do azul. Azul e verde se confundem.' },
+        { id: 'acromatopsia', nome: 'Acromatopsia', desc: 'Sem cores (tons de cinza): as cores ficam com claros e escuros bem diferentes.' }
+      ],
+      paletas: {
+        protanopia: { l: '#E0B400', v: '#4FB8A4', a: '#2850B0', m: '#3A2008' },
+        deuteranopia: { l: '#E0B400', v: '#4FB8A4', a: '#2850B0', m: '#3A2008' },
+        tritanopia: { l: '#E8402A', v: '#3CC060', a: '#1E2090', m: '#7A3A1C' },
+        acromatopsia: { l: '#F2A73A', v: '#3E9C52', a: '#2A4CA8', m: '#26140A' }
+      },
+      formas: { l: 'circulo', v: 'triangulo', a: 'quadrado', m: 'losango' },
+      nomesForma: { circulo: 'círculo', triangulo: 'triângulo', quadrado: 'quadrado', losango: 'losango' }
+    };
+    S.parDoFio = function (id) { return String(id).length === 2 ? String(id).charAt(1) : String(id); };
+    S.siglaFio = function (f) { return { bl: 'BL', l: 'L', bv: 'BV', v: 'V', ba: 'BA', a: 'A', bm: 'BM', m: 'M' }[f.id] || ''; };
+    S.aplicarPaletaFios = function (tipo) {
+      var p = S.DALTONISMO.paletas[tipo];
+      S.T568B.forEach(function (f) { f.cor = p ? p[S.parDoFio(f.id)] : f.corReal; });
+    };
+    // Forma do par desenhada no canvas (centro x, y; raio r).
+    S.desenharFormaFio = function (ctx, x, y, r, f) {
+      var forma = S.DALTONISMO.formas[S.parDoFio(f.id)];
+      ctx.save();
+      ctx.beginPath();
+      if (forma === 'circulo') ctx.arc(x, y, r, 0, Math.PI * 2);
+      else if (forma === 'quadrado') ctx.rect(x - r * 0.88, y - r * 0.88, r * 1.76, r * 1.76);
+      else if (forma === 'triangulo') {
+        ctx.moveTo(x, y - r * 1.05);
+        ctx.lineTo(x + r * 1.02, y + r * 0.82);
+        ctx.lineTo(x - r * 1.02, y + r * 0.82);
+        ctx.closePath();
+      } else {
+        ctx.moveTo(x, y - r * 1.12);
+        ctx.lineTo(x + r * 1.12, y);
+        ctx.lineTo(x, y + r * 1.12);
+        ctx.lineTo(x - r * 1.12, y);
+        ctx.closePath();
+      }
+      ctx.fillStyle = f.listrado ? '#FFFFFF' : '#10141C';
+      ctx.fill();
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = Math.max(1.4, r * 0.38);
+      ctx.strokeStyle = '#10141C';
+      ctx.stroke();
+      ctx.restore();
+    };
+    // A mesma forma em SVG, para botões e listas (HTML).
+    S.svgFormaFio = function (f, tam) {
+      var forma = S.DALTONISMO.formas[S.parDoFio(f.id)];
+      var d = {
+        circulo: '<circle cx="8" cy="8" r="5.8"/>',
+        quadrado: '<rect x="2.6" y="2.6" width="10.8" height="10.8"/>',
+        triangulo: '<path d="M8 1.9 L14.3 13.4 L1.7 13.4 Z"/>',
+        losango: '<path d="M8 1.2 L14.8 8 L8 14.8 L1.2 8 Z"/>'
+      }[forma];
+      var caixa = document.createElement('span');
+      caixa.innerHTML = '<svg width="' + tam + '" height="' + tam + '" viewBox="0 0 16 16" aria-hidden="true" focusable="false" style="display:block;flex:0 0 auto">' +
+        '<g fill="' + (f.listrado ? '#FFFFFF' : '#10141C') + '" stroke="#10141C" stroke-width="2.2" stroke-linejoin="round">' + d + '</g></svg>';
+      return caixa.firstChild;
+    };
 
     S.REDE = {
       prefixo: '192.168.0.',
@@ -337,6 +413,9 @@
       volFalas: 0.8,
       volMusica: 0.5,
       daltonismo: false,
+      // '' desligado · 'simbolos' só indicativos (cores reais) · 'protanopia' ·
+      // 'deuteranopia' · 'tritanopia' · 'acromatopsia' (troca as cores dos fios)
+      daltonismoModo: '',
       legendas: false,
       texto: 1, // 1 = normal · 1.2 = grande · 1.35 = muito grande
       contorno: false,
@@ -352,6 +431,9 @@
       for (var k in S.CFG_PADRAO) {
         S.cfg[k] = salvo && typeof salvo[k] === typeof S.CFG_PADRAO[k] ? salvo[k] : S.CFG_PADRAO[k];
       }
+      // Quem tinha o "modo daltonismo" ligado (versões antigas) fica com os indicativos.
+      if (salvo && salvo.daltonismo === true && !salvo.daltonismoModo) S.cfg.daltonismoModo = 'simbolos';
+      S.cfg.daltonismo = !!S.cfg.daltonismoModo;
     })();
     S.salvarConfig = function () {
       S.armazenar('sim-config', JSON.stringify(S.cfg));
@@ -2382,6 +2464,11 @@
       fn(S.logoCanvas());
     };
 
+    // Cadeiras giratórias: só o visual (sem colisão). Ver W06.
+    S.cadeirasGiratorias = [];
+    S.registrarCadeiraGiratoria = function (giro) {
+      S.cadeirasGiratorias.push({ giro: giro, w: 0, dentro: false });
+    };
     S.caixa = function (l, a, p, material, x, y, z, pai, semSombra) {
       var m = new THREE.Mesh(new THREE.BoxGeometry(l, a, p), material);
       m.position.set(x || 0, y || 0, z || 0);
@@ -2838,8 +2925,11 @@
         // Cadeira simples.
         var mCad = S.mat(C.azul);
         var cg = S.grupo(-0.35, 0, 0.72, g);
-        S.caixa(0.44, 0.06, 0.42, mCad, 0, 0.46, 0, cg);
-        S.caixa(0.44, 0.46, 0.05, mCad, 0, 0.74, 0.2, cg);
+        // assento e encosto giram juntos em volta da coluna (cadeira giratória)
+        var giro = S.grupo(0, 0, 0, cg);
+        S.caixa(0.44, 0.06, 0.42, mCad, 0, 0.46, 0, giro);
+        S.caixa(0.44, 0.46, 0.05, mCad, 0, 0.74, 0.2, giro);
+        S.registrarCadeiraGiratoria(giro);
         S.caixa(0.05, 0.42, 0.05, mPe, 0, 0.23, 0, cg);
         S.caixa(0.4, 0.04, 0.06, mPe, 0, 0.03, 0, cg);
         S.caixa(0.06, 0.04, 0.4, mPe, 0, 0.03, 0, cg);
@@ -4286,6 +4376,64 @@
       if (imediato) S.camera.position.copy(desejada);
       else S.camera.position.lerp(desejada, 1 - Math.exp(-dt * 5));
       S.camera.lookAt(alvo);
+    };
+  });
+
+  /* ================================================================== */
+  secao('W06-cadeiras-giratorias', function () {
+    // Passando por dentro de uma cadeira azul (elas não têm colisão), o
+    // assento e o encosto giram em volta da coluna, como uma cadeira de
+    // rodinha de verdade, e vão parando aos poucos. O sentido do giro sai de
+    // como o aluno passou: raspando pela direita gira para um lado, pela
+    // esquerda para o outro.
+    var v = new THREE.Vector3();
+    var antes = null;
+    var RAIO = 0.5;      // distância (m) em que a cadeira "sente" o aluno
+    var FORCA = 10;      // quanto o empurrão vira giro
+    var ATRITO = 1.4;    // quanto mais alto, mais rápido ela para
+    var MAX = 9;         // giro máximo (rad/s)
+    S.girarCadeiras = function (dt) {
+      var lista = S.cadeirasGiratorias;
+      var p = S.personagem;
+      if (!lista.length || !p || !dt) return;
+      var pos = p.raiz.position;
+      var vx = 0, vz = 0;
+      if (antes && dt > 0) {
+        vx = (pos.x - antes.x) / dt;
+        vz = (pos.z - antes.z) / dt;
+        if (vx * vx + vz * vz > 100) vx = vz = 0; // teletransporte (troca de lab, cena)
+      }
+      antes = { x: pos.x, z: pos.z };
+      for (var i = 0; i < lista.length; i++) {
+        var c = lista[i];
+        c.giro.getWorldPosition(v);
+        var ox = pos.x - v.x, oz = pos.z - v.z;
+        var d = Math.sqrt(ox * ox + oz * oz);
+        var dentro = d < RAIO;
+        if (dentro && (vx || vz)) {
+          var vel = Math.sqrt(vx * vx + vz * vz);
+          // torque = deslocamento × velocidade (no plano do chão)
+          var torque = (oz * vx - ox * vz) / Math.max(0.15, d);
+          if (!c.dentro) {
+            // Ao encostar, a cadeira sempre leva um tranco, de qualquer ângulo
+            // (passando reto pelo meio, o torque sozinho quase não gira).
+            var sentido = Math.abs(torque) > 0.05 ? (torque > 0 ? 1 : -1) : (c.lado = -(c.lado || -1));
+            c.w += sentido * Math.max(2.5, Math.min(5, vel * 1.1));
+          }
+          c.w = Math.max(-MAX, Math.min(MAX, c.w + torque * FORCA * dt));
+        }
+        c.dentro = dentro;
+        if (c.w) {
+          c.giro.rotation.y += c.w * dt;
+          c.w *= Math.exp(-ATRITO * dt);
+          if (Math.abs(c.w) < 0.02) c.w = 0;
+        }
+      }
+    };
+    var mover = S.atualizarMovimento;
+    S.atualizarMovimento = function (dt) {
+      mover(dt);
+      S.girarCadeiras(dt);
     };
   });
 
@@ -5823,26 +5971,26 @@
     // Daltonismo: sigla no fio (BL = branco-laranja, L = laranja…).
     var SIGLAS = { bl: 'BL', l: 'L', bv: 'BV', a: 'A', ba: 'BA', v: 'V', bm: 'BM', m: 'M' };
     MG.sigla = function (f) { return SIGLAS[f.id] || ''; };
+    // Daltonismo: uma etiqueta branca com a forma do par e a sigla do fio.
     MG.marcarFio = function (el, f, pequena) {
       if (!S.cfg.daltonismo || !el) return el;
-      S.estilo(el, { display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' });
+      // etiqueta embaixo, para a cor do fio continuar visível em cima
+      S.estilo(el, { display: 'flex', alignItems: 'flex-end', justifyContent: 'center', overflow: 'hidden', paddingBottom: '3px', boxSizing: 'border-box' });
       var t = S.el('span', {
-        color: '#FFFFFF',
-        fontSize: pequena ? '8px' : '10px',
-        fontWeight: '700',
-        fontFamily: C.fonte,
-        lineHeight: '1',
-        padding: '1px 2px',
-        borderRadius: '3px',
-        background: 'rgba(7,20,48,0.85)',
+        display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1px',
+        color: '#10141C', fontSize: pequena ? '9px' : '11px', fontWeight: '700', fontFamily: C.fonte, lineHeight: '1',
+        padding: pequena ? '2px 2px' : '3px 3px', borderRadius: '4px', background: '#FFFFFF', border: '1.5px solid #10141C',
         pointerEvents: 'none'
-      }, MG.sigla(f), el);
+      }, null, el);
+      t.appendChild(S.svgFormaFio(f, pequena ? 10 : 13));
+      S.el('span', null, MG.sigla(f), t);
       t.setAttribute('data-fs', 'fixo');
       t.setAttribute('aria-hidden', 'true');
+      el.title = f.nome;
       return el;
     };
     MG.desenharFio = function (f, largura, altura, pai, pequena) {
-      return MG.marcarFio(S.el('div', MG.fio(f, largura, altura), null, pai), f, pequena);
+      return MG.marcarFio(S.el('div', MG.fio(f, largura, altura), null, pai), f, pequena || largura < 30);
     };
 
     // Entrada fêmea RJ45/RJ11 vista de frente: abertura com o rebaixo da
@@ -7534,6 +7682,7 @@
       aoDesmontar.splice(0).forEach(function (fn) {
         try { fn(); } catch (e) { registrarErro('desmontar', e); }
       });
+      S.cadeirasGiratorias = [];
       S.cena.remove(S.raizFase);
       var liberado = S.liberar(S.raizFase);
       S.raizFase = null;
@@ -8589,8 +8738,10 @@
       var teclado = S.caixa(0.44, 0.02, 0.14, mPreto, 0, 0.79, 0.12, mesa, true);
       // Cadeira do console.
       var cad = S.grupo(0, 0, 0.62, mesa);
-      S.caixa(0.44, 0.06, 0.42, S.mat(C.azul), 0, 0.46, 0, cad);
-      S.caixa(0.44, 0.46, 0.05, S.mat(C.azul), 0, 0.74, 0.2, cad);
+      var giroCad = S.grupo(0, 0, 0, cad);
+      S.caixa(0.44, 0.06, 0.42, S.mat(C.azul), 0, 0.46, 0, giroCad);
+      S.caixa(0.44, 0.46, 0.05, S.mat(C.azul), 0, 0.74, 0.2, giroCad);
+      S.registrarCadeiraGiratoria(giroCad);
       S.caixa(0.05, 0.42, 0.05, mRack, 0, 0.23, 0, cad);
 
       F2.infoServidor = S.interativo([F2.rack.servidor.malha, moldura, telaC, teclado], {
@@ -14173,6 +14324,14 @@
         S.raiz.classList.toggle('sim-botoes-grandes', !!c.botoesGrandes);
         S.raiz.classList.toggle('sim-daltonismo', !!c.daltonismo);
       }
+      // Daltonismo: cores dos fios do tipo escolhido e, para vermelho/verde
+      // fracos, acerto em azul e erro em laranja (além dos símbolos).
+      c.daltonismo = !!c.daltonismoModo;
+      if (S.aplicarPaletaFios) S.aplicarPaletaFios(c.daltonismoModo);
+      if (!S.CSS.verdeReal) { S.CSS.verdeReal = S.CSS.verde; S.CSS.vermelhoReal = S.CSS.vermelho; }
+      var vermelhoVerde = c.daltonismoModo === 'protanopia' || c.daltonismoModo === 'deuteranopia';
+      S.CSS.verde = vermelhoVerde ? '#5CB4FF' : S.CSS.verdeReal;
+      S.CSS.vermelho = vermelhoVerde ? '#FFA23A' : S.CSS.vermelhoReal;
       S.definirEscalaTexto(c.texto);
       if (!c.contorno && S.apagarContornos) S.apagarContornos();
       if (S.ui.atualizarControlesToque) S.ui.atualizarControlesToque();
@@ -14473,7 +14632,26 @@
 
       function montarAcessibilidade(p) {
         secaoTitulo(p, 'CORES (DALTONISMO)', '🎨');
-        interruptor(p, 'Modo daltonismo', 'Siglas nos fios (BL = branco-laranja, L = laranja, BV, A, BA, V, BM, M) e símbolos ✔/✖ junto do verde e do vermelho.', 'daltonismo');
+        var amostra = null;
+        escolha(p, 'Modo daltonismo', 'Escolha o seu tipo: as cores dos fios mudam para cores que você separa bem. Em qualquer modo, cada fio ganha uma forma e uma sigla, e os acertos e erros ganham ✔ e ✖.', 'daltonismoModo',
+          S.DALTONISMO.tipos.map(function (t) { return { rotulo: t.nome, valor: t.id, tam: '13px' }; }), function () { desenharAmostra(); });
+        amostra = S.el('div', { margin: '0 0 6px', padding: '8px 10px', background: '#071733', border: '2px solid ' + C.borda, borderRadius: '8px' }, null, p);
+        function desenharAmostra() {
+          amostra.textContent = '';
+          var tipo = S.DALTONISMO.tipos.filter(function (t) { return t.id === S.cfg.daltonismoModo; })[0];
+          S.el('div', { fontSize: '12px', color: C.cinza, marginBottom: '6px', lineHeight: '1.35' }, tipo ? tipo.desc : '', amostra);
+          var linha = S.el('div', { display: 'grid', gridTemplateColumns: 'repeat(8, minmax(0, 1fr))', gap: '4px' }, null, amostra);
+          S.T568B.forEach(function (f) {
+            var item = S.el('div', { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px', minWidth: '0' }, null, linha);
+            S.minigames.desenharFio(f, 26, 74, item);
+            S.el('div', { fontSize: '10px', textAlign: 'center', lineHeight: '1.15', color: C.branco, wordBreak: 'break-word' }, f.nome, item);
+          });
+          if (S.cfg.daltonismo) {
+            S.el('div', { fontSize: '11px', color: C.cinza, marginTop: '6px', lineHeight: '1.4' },
+              'Formas: laranja = círculo, verde = triângulo, azul = quadrado, marrom = losango. Vazada = fio branco listrado; cheia = fio de uma cor só.', amostra);
+          }
+        }
+        desenharAmostra();
 
         secaoTitulo(p, 'AUDIÇÃO', '👂');
         interruptor(p, 'Legendas de sons', 'Mostra no canto da tela o que soou: martelada, conector encaixando, erro, missão concluída…', 'legendas', {
@@ -16396,7 +16574,34 @@
       var passoTxt = Math.max(150, ctx.measureText('UTP CAT5e 4P 24AWG').width + 40);
       for (var x = x0 + 20; x < x1 - passoTxt * 0.45; x += passoTxt) ctx.fillText('UTP CAT5e 4P 24AWG', x, y + 3);
     }
-    function fioH(ctx, x0, x1, y, esp, f) {
+    // Daltonismo: etiqueta branca com a forma do par e a sigla, na ponta do fio.
+    // lado: 'dir' (padrão, à direita de x), 'centro' (centrada em x, y).
+    function etiquetaFio(ctx, x, y, f, lado) {
+      if (!S.cfg.daltonismo || !f || !f.id) return;
+      var fz = fatorTexto;
+      ctx.save();
+      ctx.font = 'bold 11px Arial';
+      var sig = S.siglaFio(f);
+      var r = 5.5 * fz;
+      var wt = ctx.measureText(sig).width;
+      var w = r * 2 + wt + 10 * fz, h = Math.max(16 * fz, r * 2 + 5);
+      var x0 = lado === 'centro' ? x - w / 2 : lado === 'fim' ? x - w : x + 3;
+      x0 = Math.max(1, Math.min(W - w - 1, x0));
+      ctx.fillStyle = '#FFFFFF';
+      rr(ctx, x0, y - h / 2, w, h, 4);
+      ctx.fill();
+      ctx.strokeStyle = '#10141C';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      S.desenharFormaFio(ctx, x0 + 3 * fz + r, y, r * 0.85, f);
+      ctx.fillStyle = '#10141C';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(sig, x0 + 5 * fz + r * 2, y + 0.5);
+      ctx.restore();
+      return x0 + w; // borda direita, para encostar outra etiqueta
+    }
+    function fioH(ctx, x0, x1, y, esp, f, semEtiqueta) {
       if (x1 <= x0) return;
       ctx.save();
       ctx.fillStyle = f.listrado ? '#F4F4F4' : f.cor;
@@ -16420,6 +16625,7 @@
       ctx.lineWidth = 1;
       rr(ctx, x0, y - esp / 2, x1 - x0, esp, esp / 2);
       ctx.stroke();
+      if (esp >= 8 && !semEtiqueta) etiquetaFio(ctx, x1, y, f);
     }
     // fio em curva (do ponto a ao b passando por controle)
     function fioCurva(ctx, pts, esp, f) {
@@ -16683,7 +16889,7 @@
 
     // Desenhos e close-ups reaproveitados pelos Labs 1, 2 e 3 (M05).
     F4.desenho = {
-      rr: rr, capa: capa, fioH: fioH, fioCurva: fioCurva, etiqueta: etiqueta,
+      rr: rr, capa: capa, fioH: fioH, fioCurva: fioCurva, etiqueta: etiqueta, etiquetaFio: etiquetaFio,
       fundoBancada: fundoBancada, regua: regua, desenharRJ45: desenharRJ45, W: W, H: H
     };
     var MINIS = S.minigames.MINIS = {};
@@ -16910,7 +17116,19 @@
                 fioH(ctx, SAI - 10, 640, p.y - sep, 7, fio(p.fios[0]));
                 fioH(ctx, SAI - 10, 640, p.y + sep, 7, fio(p.fios[1]));
               }
-              if (!p.solto) etiqueta(ctx, 700, p.y, 'toque', '#FFFFFF');
+              // daltonismo: forma e sigla do par (pela cor do fio liso)
+              var liso = fio(p.fios[0]).listrado ? fio(p.fios[1]) : fio(p.fios[0]);
+              var xToque = 700;
+              if (S.cfg.daltonismo) {
+                // "toque" vai o mais à direita possível e a etiqueta do par encosta nele
+                ctx.save();
+                ctx.font = 'bold 13px Arial';
+                var wt = ctx.measureText('toque').width + 14 * fatorTexto;
+                ctx.restore();
+                xToque = Math.min(730, W - wt / 2 - 4);
+                etiquetaFio(ctx, p.solto ? xToque + wt / 2 : xToque - wt / 2 - 4, p.y, liso, 'fim');
+              }
+              if (!p.solto) etiqueta(ctx, xToque, p.y, 'toque', '#FFFFFF');
             });
             capa(ctx, -20, SAI, 225, 34);
             if (todos) irOrdenar();
@@ -16928,19 +17146,27 @@
             var yAl = 150 + i * 16;
             var yFim = y + (yAl - y) * s.alisar;
             fioCurva(ctx, [[SAI - 10, yb], [SAI + 40, yb + (yi - yb) * 0.4], [xm, yFim]], 9, f);
-            fioH(ctx, xm, 640 - 60 * s.alisar, yFim, 9, f);
+            fioH(ctx, xm, 640 - 60 * s.alisar, yFim, 9, f, true);
             if (!s.alisar) {
               var fz = F4.fatorTexto();
               ctx.font = 'bold 12px Arial';
               var rot = (i + 1) + '  ' + f.nome;
-              var lw = ctx.measureText(rot).width + 16;
+              var forma = S.cfg.daltonismo ? 13 * fz : 0; // espaço da forma do par
+              var lw = ctx.measureText(rot).width + 16 + forma;
               var lx = Math.min(650, W - 4 - lw);
               var lh = Math.min(35, 22 * fz);
               ctx.fillStyle = 'rgba(7,20,48,0.85)';
               rr(ctx, lx, y - lh / 2, lw, lh, 5);
               ctx.fill();
+              if (forma) {
+                ctx.fillStyle = '#FFFFFF';
+                ctx.beginPath();
+                ctx.arc(lx + 4 + forma / 2, y, forma / 2, 0, Math.PI * 2);
+                ctx.fill();
+                S.desenharFormaFio(ctx, lx + 4 + forma / 2, y, forma * 0.3, f);
+              }
               ctx.fillStyle = '#FFFFFF';
-              ctx.fillText(rot, lx + 8, y + 4 * fz);
+              ctx.fillText(rot, lx + 8 + forma, y + 4 * fz);
             }
           });
           capa(ctx, -20, SAI, 225, 34);
@@ -16959,7 +17185,8 @@
               ctx.font = 'bold 12px Arial';
               ctx.fillText(pd[0] + ' (pino 1 → 8)', 22, y0);
               pd[1].forEach(function (f, i) {
-                fioH(ctx, 22 + i * 35, 46 + i * 35, y0 + 22, 26, f);
+                fioH(ctx, 22 + i * 35, 46 + i * 35, y0 + 22, 26, f, true);
+                if (S.cfg.daltonismo) S.desenharFormaFio(ctx, 34 + i * 35, y0 + 22, 6, f);
                 ctx.fillStyle = '#FFFFFF';
                 ctx.font = 'bold 11px Arial';
                 ctx.fillText(String(i + 1), 30 + i * 35, y0 + 50);
@@ -17011,7 +17238,11 @@
         up: function () { s.arr = null; },
         desenhar: function (ctx, dt) {
           fundoBancada(ctx);
-          ordem.forEach(function (id, i) { fioH(ctx, CAPA - 6, fins[i], 150 + i * 18, 14, fio(id)); });
+          ordem.forEach(function (id, i) {
+            fioH(ctx, CAPA - 6, fins[i], 150 + i * 18, 14, fio(id), true);
+            // daltonismo: a forma do par na ponta (os fios são muito juntos para a etiqueta inteira)
+            if (S.cfg.daltonismo) S.desenharFormaFio(ctx, fins[i] + 10, 150 + i * 18, 6, fio(id));
+          });
           capa(ctx, -20, CAPA, 213, 150);
           if (s.pedacos) {
             s.queda += dt;
@@ -17019,7 +17250,7 @@
               if (p.x1 - p.x0 < 2) return;
               ctx.save();
               ctx.globalAlpha = Math.max(0, 1 - s.queda);
-              fioH(ctx, p.x0 + 6, p.x1 + 6, 150 + i * 18 + s.queda * s.queda * 400, 14, fio(ordem[i]));
+              fioH(ctx, p.x0 + 6, p.x1 + 6, 150 + i * 18 + s.queda * s.queda * 400, 14, fio(ordem[i]), true);
               ctx.restore();
             });
           }
@@ -17911,6 +18142,14 @@
         ctx.lineWidth = 1.5;
         ctx.strokeRect(x, y, t, t);
         ctx.restore();
+        // daltonismo: a forma do par dentro do quadradinho da etiqueta
+        if (S.cfg.daltonismo) {
+          ctx.save();
+          ctx.fillStyle = 'rgba(255,255,255,0.9)';
+          ctx.fillRect(x + 1, y + 1, t - 2, t - 2);
+          ctx.restore();
+          S.desenharFormaFio(ctx, x + t / 2, y + t / 2, t * 0.32, f);
+        }
       }
       function desenharContatos(ctx) {
         // lâminas do contato por cima do fio (o fio fica "dentro" da ranhura)
@@ -17935,6 +18174,7 @@
             ctx.restore();
           }
           D.fioCurva(ctx, pts, 6, w.f);
+          D.etiquetaFio(ctx, w.x, y + 16, w.f, 'centro');
         });
         // fios nos contatos
         slots.forEach(function (sl) {
