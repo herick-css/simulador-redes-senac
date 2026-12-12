@@ -5,7 +5,7 @@
   var S = window.__SIM = {
     marcas: [],
     erros: [],
-    versao: '3.12.2',
+    versao: '3.13.2',
     fase: 'login', // login → comandos → carregando → jogo → fim
     pausado: true,
     teclas: {},
@@ -3359,6 +3359,7 @@
         bracoD: bD.piv,
         maoD: bD.mao,
         rolo: rolo,
+        cadeira: partes.cadeira, // null quando anda a pé
         fase: 0,
         angulo: Math.PI,
         andando: false
@@ -3469,7 +3470,8 @@
         corte: simples[(h >>> 6) % simples.length].n,
         uniforme: 'classica',
         rosto: genero === 'f' ? 26 : 0, // os rostos de antes: Super Lan Master / Padrão
-        labio: genero === 'f' ? 8 : 4
+        labio: genero === 'f' ? 8 : 4,
+        cadeira: false // cadeirante: anda numa cadeira de rodas
       };
     };
     function normalizar(v, genero, nome) {
@@ -3481,7 +3483,8 @@
         corte: acharCorte(genero, v.corte || p.corte).n,
         uniforme: acharUniforme(v.uniforme || p.uniforme).id,
         rosto: v.rosto >= 0 && v.rosto < V.ROSTOS.length ? v.rosto | 0 : p.rosto,
-        labio: v.labio >= 0 && v.labio < V.LABIOS.length ? v.labio | 0 : p.labio
+        labio: v.labio >= 0 && v.labio < V.LABIOS.length ? v.labio | 0 : p.labio,
+        cadeira: v.cadeira === true
       };
     }
 
@@ -3776,6 +3779,72 @@
       }
     }
 
+    // Pose do braço do cadeirante parado: ombro para a frente (x) e para dentro
+    // (z), com a mão em cima da coxa. Andando, o braço abre (z = 0) e a mão vai
+    // para o aro da roda.
+    V.BRACO_COLO = { x: -0.7, z: 0.22 };
+
+    // ---- Cadeira de rodas -----------------------------------------------------
+    // Cabe dentro do mesmo espaço do personagem (a colisão não muda): rodas
+    // grandes atrás com aro de empurrar, rodinhas na frente, assento, encosto,
+    // apoio de pé e as manoplas atrás. Devolve as rodas para girar ao andar.
+    function montarCadeira(pai) {
+      var g = S.grupo(0, 0, 0, pai);
+      var mQuadro = S.mat(0x0B4F9C);
+      var mPneu = S.mat(0x1A1C20);
+      var mAro = S.mat(0xB8C0CA);
+      var mAssento = S.mat(0x2A2E36);
+      var mDet = S.mat(S.COR.laranja);
+      var R = 0.3;
+      function rodaGrande(x) {
+        var roda = S.grupo(x, R, -0.06, g);
+        var pneu = new THREE.Mesh(new THREE.TorusGeometry(R - 0.03, 0.035, 6, 18), mPneu);
+        pneu.rotation.y = Math.PI / 2;
+        pneu.castShadow = true;
+        roda.add(pneu);
+        var aro = new THREE.Mesh(new THREE.TorusGeometry(R - 0.06, 0.012, 4, 18), mAro); // aro de empurrar
+        aro.rotation.y = Math.PI / 2;
+        aro.position.x = x > 0 ? 0.035 : -0.035;
+        roda.add(aro);
+        for (var i = 0; i < 3; i++) { // raios
+          var raio = S.caixa(0.012, (R - 0.04) * 2, 0.02, mAro, 0, 0, 0, roda, true);
+          raio.rotation.x = i * Math.PI / 3;
+        }
+        S.caixa(0.08, 0.09, 0.09, mDet, 0, 0, 0, roda, true); // cubo laranja
+        return roda;
+      }
+      // Rodas encostadas no quadro (logo depois do assento), presas por um
+      // eixo que sai do quadro até o cubo de cada roda.
+      var XR = 0.4;
+      var rodas = [rodaGrande(-XR), rodaGrande(XR)];
+      [-1, 1].forEach(function (lado) {
+        S.caixa(XR - 0.27 + 0.03, 0.045, 0.045, mAro, lado * (0.27 + XR) / 2, R, -0.06, g, true); // eixo
+        S.caixa(0.05, 0.05, 0.05, mQuadro, lado * 0.27, R, -0.06, g, true);                   // mancal no quadro
+        S.caixa(0.03, 0.17, 0.03, mQuadro, lado * 0.27, (R + 0.44) / 2, -0.06, g, true);       // tubo que desce do assento ao eixo
+        S.caixa(0.03, 0.03, 0.44, mQuadro, lado * 0.27, R, 0.15, g, true);                     // trilho de baixo, do eixo à frente
+      });
+      function rodinha(x) {
+        var r = S.grupo(x, 0.06, 0.34, g);
+        var pn = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.04, 10), mPneu);
+        pn.rotation.z = Math.PI / 2;
+        r.add(pn);
+        S.caixa(0.02, 0.2, 0.02, mQuadro, 0, 0.12, 0, r, true); // garfo
+        return r;
+      }
+      var rodinhas = [rodinha(-0.22), rodinha(0.22)];
+      S.caixa(0.5, 0.06, 0.44, mAssento, 0, 0.47, 0.02, g);          // assento
+      S.caixa(0.5, 0.4, 0.04, mAssento, 0, 0.72, -0.21, g);          // encosto
+      [-0.27, 0.27].forEach(function (x) {
+        S.caixa(0.03, 0.03, 0.62, mQuadro, x, 0.44, 0.06, g, true);  // trilho do assento
+        S.caixa(0.03, 0.62, 0.03, mQuadro, x, 0.66, -0.23, g, true); // tubo do encosto
+        S.caixa(0.03, 0.03, 0.12, mQuadro, x, 0.96, -0.28, g, true); // manopla
+        S.caixa(0.03, 0.4, 0.03, mQuadro, x, 0.26, 0.36, g, true);   // tubo da frente
+        S.caixa(0.03, 0.03, 0.2, mDet, x, 0.66, 0.06, g, true);      // apoio de braço
+      });
+      S.caixa(0.46, 0.03, 0.16, mQuadro, 0, 0.04, 0.42, g);          // apoio de pé
+      return { grupo: g, rodas: rodas, rodinhas: rodinhas, raio: R };
+    }
+
     // ---- Boneco completo (o mesmo formato do personagem do P01) -----------
     // Devolve as partes que animam. pai: o grupo "corpo".
     V.montarBoneco = function (v, genero, pai, opcoes) {
@@ -3808,6 +3877,11 @@
       var mLadoD = matTex(tex(16, 16, function (ctx) { pintarLado(ctx, corte, pele, corPintura, 1); }));
       var mNuca = matTex(tex(16, 16, function (ctx) { pintarLado(ctx, corte, pele, corPintura, 2); }));
 
+      // Cadeirante: o tronco, os braços e a cabeça descem até o assento e as
+      // pernas ficam dobradas (coxa para a frente, canela para baixo).
+      var cadeirante = v.cadeira === true;
+      var DESCE = cadeirante ? 0.22 : 0;
+      var sup = S.grupo(0, -DESCE, 0, pai);
       function perna(x) {
         var piv = S.grupo(x, 0.74, 0, pai);
         S.caixa(0.22, 0.6, 0.24, mCalca, 0, -0.3, 0, piv);
@@ -3815,14 +3889,22 @@
         S.caixa(0.25, 0.03, 0.33, mSola, 0, -0.715, 0.04, piv, true);
         return piv;
       }
-      var pernaE = perna(-0.13);
-      var pernaD = perna(0.13);
+      function pernaSentada(x) {
+        var piv = S.grupo(x, 0.74 - DESCE, 0, pai);
+        S.caixa(0.22, 0.2, 0.42, mCalca, 0, -0.02, 0.17, piv);   // coxa
+        S.caixa(0.22, 0.38, 0.22, mCalca, 0, -0.29, 0.31, piv);  // canela
+        S.caixa(0.24, 0.12, 0.3, mTenis, 0, -0.46, 0.36, piv);   // tênis no apoio de pé
+        S.caixa(0.25, 0.03, 0.31, mSola, 0, -0.515, 0.36, piv, true);
+        return piv;
+      }
+      var pernaE = cadeirante ? pernaSentada(-0.13) : perna(-0.13);
+      var pernaD = cadeirante ? pernaSentada(0.13) : perna(0.13);
       var tronco = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.58, 0.32), [mLado, mLado, mTopo, mLado, mFrente, mCostas]);
       tronco.position.set(0, 1.03, 0);
       tronco.castShadow = true;
-      pai.add(tronco);
+      sup.add(tronco);
       function braco(x) {
-        var piv = S.grupo(x, 1.27, 0, pai);
+        var piv = S.grupo(x, 1.27, 0, sup);
         S.caixa(0.19, 0.24, 0.21, mManga, 0, -0.1, 0, piv);
         S.caixa(0.15, 0.3, 0.16, u.modelo === 'jaleco' ? mManga : mPele, 0, -0.36, 0, piv);
         var mao = S.caixa(0.17, 0.16, 0.17, mPele, 0, -0.57, 0, piv);
@@ -3830,15 +3912,21 @@
       }
       var bE = braco(-0.39);
       var bD = braco(0.39);
-      S.caixa(0.18, 0.06, 0.16, mPele, 0, 1.34, 0, pai);
+      if (cadeirante) {
+        // Parado, as mãos descansam no colo (longe das rodas), girando só o ombro.
+        bE.piv.rotation.set(V.BRACO_COLO.x, 0, V.BRACO_COLO.z);
+        bD.piv.rotation.set(V.BRACO_COLO.x, 0, -V.BRACO_COLO.z);
+      }
+      S.caixa(0.18, 0.06, 0.16, mPele, 0, 1.34, 0, sup);
       // Cabeça: +X = lado direito do aluno, -X = esquerdo, +Z = rosto, -Z = nuca.
       var cabeca = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.52, 0.48), [mLadoD, mLadoE, mPele, mPele, mRosto, mNuca]);
       cabeca.position.set(0, 1.62, 0);
       cabeca.castShadow = true;
-      pai.add(cabeca);
+      sup.add(cabeca);
       var cabelo = malhaCabelo(corte, pele, cab);
-      if (cabelo) pai.add(cabelo);
-      return { pernaE: pernaE, pernaD: pernaD, bE: bE, bD: bD, cabeca: cabeca, cabelo: cabelo, texturas: texturas };
+      if (cabelo) sup.add(cabelo);
+      var cadeira = cadeirante ? montarCadeira(pai) : null;
+      return { pernaE: pernaE, pernaD: pernaD, bE: bE, bD: bD, cabeca: cabeca, cabelo: cabelo, texturas: texturas, cadeira: cadeira, desce: DESCE };
     };
 
     // ---- Tela: monte seu personagem -----------------------------------------
@@ -3853,7 +3941,7 @@
       S.fase = 'visual';
       S.el('div', { fontSize: ap ? '17px' : '21px', fontWeight: '700', marginBottom: '2px' }, 'Monte seu personagem', t.cartao);
       S.el('div', { fontSize: ap ? '11px' : '13px', color: C.cinza, marginBottom: ap ? '6px' : '12px' },
-        'Escolha a pele, o rosto, o cabelo e o uniforme. Dá para trocar sempre que entrar.', t.cartao);
+        'Escolha a mobilidade, a pele, o rosto, o cabelo e o uniforme. Dá para trocar sempre que entrar.', t.cartao);
       var grade = S.el('div', {
         display: 'grid', gridTemplateColumns: deitado || !ap ? 'minmax(0, 0.8fr) minmax(0, 1.2fr)' : '1fr',
         gap: ap ? '10px' : '16px', alignItems: 'start'
@@ -3914,6 +4002,10 @@
         return b;
       }
 
+      titulo('MOBILIDADE');
+      var lMob = linha();
+      chip(lMob, 'Andando', function () { return !v.cadeira; }, function () { v.cadeira = false; });
+      chip(lMob, 'Cadeira de rodas', function () { return !!v.cadeira; }, function () { v.cadeira = true; });
       titulo('COR DA PELE');
       var lPele = linha();
       V.PELES.forEach(function (p, i) {
@@ -4029,7 +4121,7 @@
       }
       function atualizar() {
         var c = acharCorte(genero, v.corte);
-        nomeCorte.textContent = c.n + (c.pr ? ' · premium' : '') + ' · ' + acharUniforme(v.uniforme).nome;
+        nomeCorte.textContent = c.n + (c.pr ? ' · premium' : '') + ' · ' + acharUniforme(v.uniforme).nome + (v.cadeira ? ' · cadeira de rodas' : '');
         if (!r) return;
         limparBoneco();
         boneco = new THREE.Group();
@@ -4053,6 +4145,7 @@
         antes = tm || performance.now();
         if (girando && !arr) angulo += dt * 0.6;
         if (boneco) boneco.rotation.y = angulo;
+        if (partes && partes.cadeira) partes.cadeira.rodas.forEach(function (rd) { rd.rotation.x += dt * 1.2; });
         if (palco.clientWidth && Math.abs(palco.clientWidth / Math.max(1, palco.clientHeight) - cam.aspect) > 0.01) tamanho();
         r.render(cena, cam);
       }
@@ -4123,21 +4216,49 @@
       var len = Math.sqrt(dx * dx + dz * dz);
       var intensidade = Math.min(1, len);
       p.andando = len > 0.15;
+      var andou = 0;
       if (p.andando) {
         dx /= len;
         dz /= len;
         var passo = S.CFG.velocidade * intensidade * dt;
         var pos = p.raiz.position;
+        var x0 = pos.x, z0 = pos.z;
         var nx = pos.x + dx * passo;
         var nz = pos.z + dz * passo;
         if (livre(nx, pos.z)) pos.x = nx;
         if (livre(pos.x, nz)) pos.z = nz;
+        andou = Math.sqrt((pos.x - x0) * (pos.x - x0) + (pos.z - z0) * (pos.z - z0));
         p.angulo += difAngulo(p.angulo, Math.atan2(dx, dz)) * Math.min(1, dt * 12);
         p.raiz.rotation.y = p.angulo;
         p.fase += dt * 10 * intensidade;
         if (S.jogo) S.jogo.registrarAtividade();
       }
       var k = Math.min(1, dt * 14);
+      if (p.cadeira) {
+        // Cadeirante: mesma velocidade e colisão; as rodas giram com a distância
+        // que a cadeira andou (parada numa parede, não giram), as pernas não
+        // mexem e os dois braços empurram o aro juntos.
+        var cad = p.cadeira;
+        var giro = andou / cad.raio;
+        cad.rodas.forEach(function (rd) { rd.rotation.x += giro; });
+        cad.rodinhas.forEach(function (rd) { rd.rotation.x += andou / 0.06; });
+        // Parado: mãos no colo. Andando: os braços abrem e as mãos vão ao aro.
+        var rodando = p.andando && andou > 0;
+        var colo = S.visual.BRACO_COLO;
+        var empurra = rodando ? -0.45 + Math.sin(p.fase * 0.7) * 0.4 : colo.x;
+        var abre = rodando ? 0 : colo.z;
+        var kz = Math.min(1, dt * 9);
+        p.pernaE.rotation.x += (0 - p.pernaE.rotation.x) * k;
+        p.pernaD.rotation.x += (0 - p.pernaD.rotation.x) * k;
+        p.bracoE.rotation.x += (empurra - p.bracoE.rotation.x) * k;
+        p.bracoE.rotation.z += (abre - p.bracoE.rotation.z) * kz;
+        var gestoD = (p.gestoAte && S.agora() < p.gestoAte) || typeof p.bracoFixo === 'number' || S.personagem.rolo.visible;
+        var alvoBD = p.gestoAte && S.agora() < p.gestoAte ? -2.85 : typeof p.bracoFixo === 'number' ? p.bracoFixo : S.personagem.rolo.visible ? -0.5 : empurra;
+        p.bracoD.rotation.x += (alvoBD - p.bracoD.rotation.x) * k;
+        p.bracoD.rotation.z += ((gestoD ? 0 : -abre) - p.bracoD.rotation.z) * kz;
+        p.corpo.position.y = Math.sin(S.agora() / 700) * 0.004;
+        return;
+      }
       var bal = p.andando ? Math.sin(p.fase) * 0.65 : 0;
       p.pernaE.rotation.x += (bal - p.pernaE.rotation.x) * k;
       p.pernaD.rotation.x += (-bal - p.pernaD.rotation.x) * k;
